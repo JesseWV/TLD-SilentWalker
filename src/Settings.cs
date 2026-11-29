@@ -15,6 +15,7 @@ namespace SilentWalker
         internal static void OnLoad()
         {
             MigrateFromV1();
+            MigrateFrom2_0();
             Instance.AddToModSettings(Core.DisplayName);
             Instance.ApplyVisibility();
         }
@@ -43,6 +44,45 @@ namespace SilentWalker
             }
         }
 
+        private static void MigrateFrom2_0()
+        {
+            try
+            {
+                string path = Path.Combine(MelonLoader.Utils.MelonEnvironment.ModsDirectory, Core.Name + ".json");
+                if (!File.Exists(path) || Read2_0Switch(File.ReadAllText(path)) is not bool wasOn)
+                {
+                    return;
+                }
+
+                Instance.experimental = wasOn;
+                if (!wasOn)
+                {
+                    Instance.groundVolumePercent = 100;
+                    Instance.clothingVolumePercent = 100;
+                }
+
+                Instance.Save();
+                Core.Logger.Msg(wasOn
+                    ? $"settings from 2.0.0 converted: Fine tuning was on, Boots {Instance.groundVolumePercent}% and Clothing {Instance.clothingVolumePercent}% kept, Experimental on"
+                    : "settings from 2.0.0 converted: Fine tuning was off, Boots and Clothing at 100% as they were in effect, Experimental off");
+            }
+            catch (Exception e)
+            {
+                Core.Logger.Warning($"could not convert 2.0.0 settings, keeping them as loaded: {e.Message}");
+            }
+        }
+
+        internal static bool? Read2_0Switch(string json)
+        {
+            if (System.Text.RegularExpressions.Regex.IsMatch(json, "\"experimental\"\\s*:"))
+            {
+                return null;
+            }
+
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"showDetailed\"\\s*:\\s*(true|false)");
+            return m.Success ? m.Groups[1].Value == "true" : null;
+        }
+
         internal static string? ApplyV1(string json)
         {
             var silence = System.Text.RegularExpressions.Regex.Match(json, "\"silenceFootSteps\"\\s*:\\s*(true|false)");
@@ -63,7 +103,7 @@ namespace SilentWalker
 
                 Instance.mode = ModeLinked;
                 Instance.movementNoisePercent = 0;
-                return "Silence Foot Steps on -> Linked, Movement noise 0%";
+                return "Silence Foot Steps on -> Wildlife hears: What you hear, Overall footstep noise 0%";
             }
 
             Instance.packGeneralNoisePercent = NoiseFor(general);
@@ -77,7 +117,7 @@ namespace SilentWalker
             }
 
             return any
-                ? $"Separate mode, pack noise Small supplies {Instance.packGeneralNoisePercent}%, Wood {Instance.packWoodNoisePercent}%, Metal {Instance.packMetalNoisePercent}%, Water {Instance.packWaterNoisePercent}%"
+                ? $"Wildlife hears: Set separately, Small supplies {Instance.packGeneralNoisePercent}%, Wood {Instance.packWoodNoisePercent}%, Metal {Instance.packMetalNoisePercent}%, Water {Instance.packWaterNoisePercent}%"
                 : "all v1 settings were vanilla, nothing to change";
         }
 
@@ -134,96 +174,100 @@ namespace SilentWalker
             SetFieldVisible(nameof(packWoodNoisePercent), on);
             SetFieldVisible(nameof(packMetalNoisePercent), on);
             SetFieldVisible(nameof(packWaterNoisePercent), on);
-            SetFieldVisible(nameof(showDetailed), on);
-            SetFieldVisible(nameof(groundVolumePercent), on && showDetailed);
-            SetFieldVisible(nameof(clothingVolumePercent), on && showDetailed);
-            SetFieldVisible(nameof(packTreblePercent), on && showDetailed);
-            SetFieldVisible(nameof(metalRingPercent), on && showDetailed);
+            SetFieldVisible(nameof(groundVolumePercent), on);
+            SetFieldVisible(nameof(clothingVolumePercent), on);
+            SetFieldVisible(nameof(experimental), on);
+            SetFieldVisible(nameof(packTreblePercent), on && experimental);
+            SetFieldVisible(nameof(metalRingPercent), on && experimental);
             RefreshGUI();
         }
 
-        [Section("SilentWalker")]
+        [Section("Silent Walker")]
         [Name("Enabled")]
         [Description("Off: the mod does nothing at all. Footsteps, wildlife hearing and everything else are vanilla until you turn it back on.")]
         public bool enabled = true;
 
-        [Section("Movement noise")]
-        [Name("Mode")]
-        [Description("Linked: one slider sets both how far wildlife hears you and how loud you hear your own footsteps.\n" +
-            "Separate: set each on its own slider.")]
-        [Choice("Linked", "Separate")]
+        [Section("Footsteps")]
+        [Name("Wildlife hears")]
+        [Description("What you hear: every slider on this page changes your footstep sound and, by the same amount, how far animals hear you.\n" +
+            "Set separately: the sliders change only the sound, and one slider of its own sets how far animals hear you.")]
+        [Choice("What you hear", "Set separately")]
         public int mode = ModeLinked;
 
-        [Name("Movement noise")]
-        [Description("Changes gameplay AND sound. Wildlife hears your footsteps at this % of its normal distance, and you hear them at this % volume.\n" +
-            "100% is vanilla. Crouching and walking still reduce hearing further.")]
+        [Name("Overall footstep noise")]
+        [Description("Your whole footstep: boots, clothing and pack together. You hear it at this % volume, and animals hear it at this % of their normal distance.\n" +
+            "Multiplies with every slider under Your gear: 50% here and 50% Clothing rustle gives clothing at 25%. 100% is vanilla. Crouching and walking still reduce hearing further.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int movementNoisePercent = 100;
 
-        [Name("Wildlife hearing (gameplay)")]
-        [Description("How far animals can hear your footsteps, as a % of the normal distance. Does not change what you hear.\n" +
+        [Name("Footstep volume (sound only)")]
+        [Description("How loud you hear your whole footstep. Never changes what animals hear.\n" +
+            "Multiplies with every slider under Your gear: 50% here and 50% Clothing rustle gives clothing at 25%. 100% is vanilla, relative to the game's sound effects volume.")]
+        [Slider(0, 100, NumberFormat = "{0:0}%")]
+        public int footstepVolumePercent = 100;
+
+        [Name("Wildlife hearing (gameplay only)")]
+        [Description("How far animals can hear your footsteps, as a % of their normal distance. Never changes what you hear, and the sliders below do not change it.\n" +
             "100% is vanilla. Crouching and walking still reduce it further.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int hearingPercent = 100;
 
-        [Name("Footstep volume (audio only)")]
-        [Description("How loud you hear your own footsteps. Never changes what animals hear.\n" +
-            "100% is vanilla, relative to the game's sound effects volume.")]
-        [Slider(0, 100, NumberFormat = "{0:0}%")]
-        public int footstepVolumePercent = 100;
-
-        [Section("Pack noise")]
-        [Name("Small supplies")]
-        [Description("How much noise your small supplies make as you move (matches, medicine, bandages, sewing kit, paper). Lower values model packing them carefully. 100% is vanilla, each 10% lower is 3 dB quieter, and 0% is silent.\n" +
-            "Linked: wildlife hearing drops by as much as this gear contributes to your noise. Separate: sound only.")]
-        [Slider(0, 100, NumberFormat = "{0:0}%")]
-        public int packGeneralNoisePercent = 100;
-
-        [Name("Wood")]
-        [Description("How much noise your firewood and sticks make as you move. Lower values model tying them down. 100% is vanilla, each 10% lower is 3 dB quieter, and 0% is silent.\n" +
-            "Linked: wildlife hearing drops by as much as the wood contributes to your noise. Separate: sound only.")]
-        [Slider(0, 100, NumberFormat = "{0:0}%")]
-        public int packWoodNoisePercent = 100;
-
-        [Name("Metal")]
-        [Description("How much noise your metal makes as you move (tools, scrap, cans and canned drinks). Lower values model wrapping and separating it. 100% is vanilla, each 10% lower is 3 dB quieter, and 0% is silent.\n" +
-            "Linked: wildlife hearing drops by as much as the metal contributes to your noise. Separate: sound only.")]
-        [Slider(0, 100, NumberFormat = "{0:0}%")]
-        public int packMetalNoisePercent = 100;
-
-        [Name("Water")]
-        [Description("How much noise your bottled liquids make as you move (water, lamp fuel, antiseptic). Lower values model wedging them upright. 100% is vanilla, each 10% lower is 3 dB quieter, and 0% is silent.\n" +
-            "Linked: wildlife hearing drops by as much as the liquids contribute to your noise. Separate: sound only.")]
-        [Slider(0, 100, NumberFormat = "{0:0}%")]
-        public int packWaterNoisePercent = 100;
-
-        [Section("Detail")]
-        [Name("Show detailed settings")]
-        [Description("Shows the ground and clothing sliders. While hidden, they stay at vanilla.")]
-        public bool showDetailed = false;
-
-        [Name("Ground impact")]
-        [Description("Volume of your boots on the ground, as a % of vanilla.\n" +
-            "Linked: wildlife hearing drops by as much as the ground contributes to your noise. Separate: sound only.")]
+        [Section("Your gear")]
+        [Name("Boots on the ground")]
+        [Description("Volume of your boots on the ground, as a % of vanilla, multiplied by the overall footstep slider: 50% here and 50% there gives 25%.\n" +
+            "When wildlife hears what you hear, animals hear the difference too, in proportion to how much of your noise the boots make.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int groundVolumePercent = 100;
 
         [Name("Clothing rustle")]
-        [Description("Volume of your clothing as you move, as a % of vanilla.\n" +
-            "Linked: wildlife hearing drops by as much as your clothing contributes to your noise. Separate: sound only.")]
+        [Description("Volume of your clothing as you move, as a % of vanilla, multiplied by the overall footstep slider: 50% here and 50% there gives 25%.\n" +
+            "When wildlife hears what you hear, animals hear the difference too, in proportion to how much of your noise the clothing makes.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int clothingVolumePercent = 100;
 
-        [Name("Pack treble (experimental)")]
+        [Name("Pack - Supplies")]
+        [Description("Matches, medicine, bandages, sewing kit, paper. Lower values model packing them carefully: 90% leaves about 70% of the volume, 50% about 18%, 0% is silent.\n" +
+            PackNote)]
+        [Slider(0, 100, NumberFormat = "{0:0}%")]
+        public int packGeneralNoisePercent = 100;
+
+        [Name("Pack - Wood")]
+        [Description("Firewood and sticks. Lower values model tying them down: 90% leaves about 70% of the volume, 50% about 18%, 0% is silent.\n" +
+            PackNote)]
+        [Slider(0, 100, NumberFormat = "{0:0}%")]
+        public int packWoodNoisePercent = 100;
+
+        [Name("Pack - Metal")]
+        [Description("Tools, scrap, cans and canned drinks. Lower values model wrapping and separating them: 90% leaves about 70% of the volume, 50% about 18%, 0% is silent.\n" +
+            PackNote)]
+        [Slider(0, 100, NumberFormat = "{0:0}%")]
+        public int packMetalNoisePercent = 100;
+
+        [Name("Pack - Water")]
+        [Description("Water, lamp fuel, antiseptic and other bottles. Lower values model wedging them upright: 90% leaves about 70% of the volume, 50% about 18%, 0% is silent.\n" +
+            PackNote)]
+        [Slider(0, 100, NumberFormat = "{0:0}%")]
+        public int packWaterNoisePercent = 100;
+
+        [Section("Experimental")]
+        [Name("Tone controls")]
+        [Description("On: the two tone sliders below take effect. Off: they are hidden and ignored, and your pack's tone stays vanilla.\n" +
+            "Not yet tuned by ear; feedback welcome.")]
+        public bool experimental = false;
+
+        [Name("Pack treble (tone only)")]
         [Description("The high frequencies of everything in your pack. 100% is vanilla; lower values muffle the pack, as if it were wrapped in fabric.\n" +
-            "Changes tone only, never wildlife hearing. Not yet tuned by ear; feedback welcome.")]
+            "Changes the tone you hear, never wildlife hearing, whatever Wildlife hears is set to.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int packTreblePercent = 100;
 
-        [Name("Metal ring (experimental)")]
+        [Name("Metal ring (tone only)")]
         [Description("The ring of metal in your pack. 100% is vanilla; lower values take the ring out, as if each piece were wrapped.\n" +
-            "Changes tone only, never wildlife hearing. Not yet tuned by ear; feedback welcome.")]
+            "Changes the tone you hear, never wildlife hearing, whatever Wildlife hears is set to.")]
         [Slider(0, 100, NumberFormat = "{0:0}%")]
         public int metalRingPercent = 100;
+
+        private const string PackNote = "Applies only to this gear while you carry it, and matters more the more you carry. Multiplied by the overall footstep slider: 50% there and 50% here gives about 9%. " +
+            "When wildlife hears what you hear, animals hear the difference too.";
     }
 }

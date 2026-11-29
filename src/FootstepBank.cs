@@ -5,7 +5,7 @@ namespace SilentWalker;
 internal static class FootstepBank
 {
 
-    internal const int BuilderVersion = 3;
+    internal const int BuilderVersion = 4;
 
     internal const string BankName = "SilentWalker_Footsteps";
     private const uint BankVersion = 150;
@@ -47,7 +47,7 @@ internal static class FootstepBank
     private static readonly byte[] BankHeader = Convert.FromHexString(
         "424B48442C000000" + "96000000d758570b3e5d7017100000000000000000000000f7369f9d77fd94f3cb7f4c6d46462e8300000000");
 
-    internal static byte[] Build(byte[] gameBank)
+    internal static byte[] Build(byte[] gameBank, byte[]? eventsBank = null)
     {
         var chunks = ReadChunks(gameBank);
         if (!chunks.TryGetValue("BKHD", out var bkhd) || !chunks.TryGetValue("HIRC", out var hirc))
@@ -87,10 +87,28 @@ internal static class FootstepBank
             parsed[id] = Parse(gameBank, objects, id);
         }
 
-        var newId = new Dictionary<uint, uint>();
-        foreach (uint id in wanted)
+        var taken = new HashSet<uint>(objects.Keys);
+        if (eventsBank != null)
         {
-            newId[id] = Fnv(Prefix + id);
+            var ev = ReadChunks(eventsBank);
+            if (ev.TryGetValue("HIRC", out var evHirc))
+            {
+                taken.UnionWith(IndexHirc(eventsBank, evHirc.Offset, evHirc.Length).Keys);
+            }
+        }
+
+        foreach (string eventName in new[] { EventFootsteps, EventLimp })
+        {
+            if (!taken.Add(Fnv(eventName)))
+            {
+                throw new InvalidDataException($"event {eventName} ({Fnv(eventName)}) shares its ID with an object the game already has");
+            }
+        }
+
+        var newId = new Dictionary<uint, uint>();
+        foreach (uint id in wanted.OrderBy(i => i))
+        {
+            newId[id] = FreeId(taken, Prefix + id);
         }
 
         var rebind = new Dictionary<uint, uint>();
@@ -202,8 +220,8 @@ internal static class FootstepBank
             items.Add(c.Data);
         }
 
-        AddEvent(items, EventFootsteps, new[] { Ground, Clothing, Pack, Sweetener }, newId, bankId);
-        AddEvent(items, EventLimp, new[] { Ground, LimpScuff }, newId, bankId);
+        AddEvent(items, EventFootsteps, new[] { Ground, Clothing, Pack, Sweetener }, newId, bankId, taken);
+        AddEvent(items, EventLimp, new[] { Ground, LimpScuff }, newId, bankId, taken);
 
         var output = new List<byte>();
         var header = (byte[])BankHeader.Clone();
@@ -273,12 +291,25 @@ internal static class FootstepBank
         }
     }
 
-    private static void AddEvent(List<byte[]> items, string eventName, uint[] targets, Dictionary<uint, uint> newId, uint bankId)
+    internal static uint FreeId(HashSet<uint> taken, string name)
     {
+        uint id = Fnv(name);
+        for (int n = 1; taken.Contains(id); n++)
+        {
+            id = Fnv($"{name}_{n}");
+        }
+
+        taken.Add(id);
+        return id;
+    }
+
+    private static void AddEvent(List<byte[]> items, string eventName, uint[] targets, Dictionary<uint, uint> newId, uint bankId, HashSet<uint> taken)
+    {
+        uint eventId = Fnv(eventName);
         var actionIds = new List<uint>();
         foreach (uint target in targets)
         {
-            uint actionId = Fnv($"sw_action_{Prefix}{eventName}_{target}");
+            uint actionId = FreeId(taken, $"sw_action_{Prefix}{eventName}_{target}");
             var body = new List<byte>();
             body.AddRange(BitConverter.GetBytes(actionId));
             body.AddRange(BitConverter.GetBytes((ushort)0x0403));
@@ -291,7 +322,7 @@ internal static class FootstepBank
         }
 
         var ev = new List<byte>();
-        ev.AddRange(BitConverter.GetBytes(Fnv(eventName)));
+        ev.AddRange(BitConverter.GetBytes(eventId));
         ev.Add((byte)actionIds.Count);
         foreach (uint a in actionIds)
         {

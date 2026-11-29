@@ -38,9 +38,11 @@ internal static class FootstepBankStore
         byte[] game = File.ReadAllBytes(source);
 
         string events = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(source)!)!, "_BaseEvents.bnk");
-        FootstepBank.VerifyEvents(File.ReadAllBytes(events));
+        byte[] eventsBank = File.ReadAllBytes(events);
+        FootstepBank.VerifyEvents(eventsBank);
 
-        string builtFrom = $"builder {FootstepBank.BuilderVersion}\nsha256 {Convert.ToHexString(SHA256.HashData(game))}\n";
+        string builtFrom = $"builder {FootstepBank.BuilderVersion}\nsha256 {Convert.ToHexString(SHA256.HashData(game))}\n"
+            + $"events {Convert.ToHexString(SHA256.HashData(eventsBank))}\n";
 
         string dir = Path.Combine(MelonEnvironment.UserDataDirectory, Core.Name);
         string bankPath = Path.Combine(dir, FileName);
@@ -56,7 +58,7 @@ internal static class FootstepBankStore
         }
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        byte[] bank = FootstepBank.Build(game);
+        byte[] bank = FootstepBank.Build(game, eventsBank);
         Directory.CreateDirectory(dir);
 
         File.Delete(stampPath);

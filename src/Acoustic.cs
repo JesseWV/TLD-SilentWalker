@@ -48,9 +48,9 @@ internal static class Acoustic
         }
     }
 
-    internal static float PackMuffle => Settings.Instance.showDetailed ? 100 - Mathf.Clamp(Settings.Instance.packTreblePercent, 0, 100) : 0f;
+    internal static float PackMuffle => Settings.Instance.experimental ? 100 - Mathf.Clamp(Settings.Instance.packTreblePercent, 0, 100) : 0f;
 
-    internal static float MetalWrap => Settings.Instance.showDetailed ? 100 - Mathf.Clamp(Settings.Instance.metalRingPercent, 0, 100) : 0f;
+    internal static float MetalWrap => Settings.Instance.experimental ? 100 - Mathf.Clamp(Settings.Instance.metalRingPercent, 0, 100) : 0f;
 
     internal static int PackNoisePercent(int material) => material switch
     {
@@ -71,9 +71,9 @@ internal static class Acoustic
         return n <= 0 ? 0f : Mathf.Pow(10f, -0.3f * (100 - n) / 20f);
     }
 
-    internal static float GroundAmplitude => Settings.Instance.showDetailed ? Mathf.Clamp01(Settings.Instance.groundVolumePercent / 100f) : 1f;
+    internal static float GroundAmplitude => Mathf.Clamp01(Settings.Instance.groundVolumePercent / 100f);
 
-    internal static float ClothingAmplitude => Settings.Instance.showDetailed ? Mathf.Clamp01(Settings.Instance.clothingVolumePercent / 100f) : 1f;
+    internal static float ClothingAmplitude => Mathf.Clamp01(Settings.Instance.clothingVolumePercent / 100f);
 
     private const float GroundDb = -41.5f, ClothingDb = -39.9f;
     private static readonly float[] TableKg = { 1f, 3f, 10f, 30f };

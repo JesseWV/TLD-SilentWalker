@@ -1,7 +1,7 @@
 using System.Reflection;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(SilentWalker.Core), SilentWalker.Core.DisplayName, "2.0.0", "Lycanthor")]
+[assembly: MelonInfo(typeof(SilentWalker.Core), SilentWalker.Core.DisplayName, "2.1.0", "Lycanthor")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
 namespace SilentWalker;
